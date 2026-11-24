@@ -203,6 +203,22 @@ with tab2:
     st.plotly_chart(fig2, width="stretch")
     note(I.backtest(bt, model, h, unit))
 
+    st.subheader(f"Actual vs predicted - every model (forecast made {h} month(s) ahead)")
+    mkeys = [m for m in F.MODELS if m in set(bt.model)]
+    for i in range(0, len(mkeys), 2):
+        cols = st.columns(2)
+        for col, m in zip(cols, mkeys[i:i + 2]):
+            bm = bt[(bt.model == m) & (bt.h == h)].sort_values("month")
+            if bm.empty:
+                continue
+            fm = go.Figure()
+            fm.add_trace(go.Scatter(x=bm.month, y=bm.actual, name="Actual", line=dict(color=GREEN, width=2.2)))
+            fm.add_trace(go.Scatter(x=bm.month, y=bm.forecast, name="Predicted", line=dict(color=AMBER, dash="dash", width=2.2)))
+            fm.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10), yaxis_title=unit, template="plotly_white",
+                             title=f"{F.MODELS[m]} (error {lb.loc[m, 'WAPE %']:.0f}%)" if m in lb.index else F.MODELS[m],
+                             legend=dict(orientation="h", y=-0.2), hovermode="x unified")
+            col.plotly_chart(fm, width="stretch")
+
 # ----------------------------------------------------------------------------- tab 3
 with tab3:
     comb = pd.concat([y, fc.forecast])
