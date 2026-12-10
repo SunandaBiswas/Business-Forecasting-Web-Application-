@@ -5,4 +5,6 @@ scikit-learn>=1.4
 statsmodels>=0.14
 plotly>=5.20
 openpyxl>=3.1
+xlsxwriter>=3.1
+python-calamine>=0.2
 requests>=2.31

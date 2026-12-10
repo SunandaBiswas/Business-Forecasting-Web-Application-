@@ -166,12 +166,15 @@ def forecast(y: pd.Series, model: str, h: int) -> pd.Series:
 
 
 # ----------------------------------------------------------------------------- backtest
-def backtest(y: pd.Series, models: list[str] | None = None, horizon: int = BT_HORIZON) -> pd.DataFrame:
-    """Rolling-origin backtest. Returns long table: model, origin, h, target month, actual, forecast."""
+def backtest(y: pd.Series, models: list[str] | None = None, horizon: int = BT_HORIZON,
+             first_origin: pd.Timestamp | None = None) -> pd.DataFrame:
+    """Rolling-origin backtest. Returns long table: model, origin, h, target month, actual, forecast.
+    first_origin limits the test to forecasts made from that month on (keeps long series fast)."""
     models = models or list(FUNCS)
     rows = []
     n = len(y)
-    for o in range(MIN_TRAIN, n - 1):
+    o0 = MIN_TRAIN if first_origin is None else max(MIN_TRAIN, int((y.index <= first_origin).sum()))
+    for o in range(o0, n - 1):
         hh = min(horizon, n - o)
         train = y.iloc[:o]
         for m in models:
@@ -227,6 +230,17 @@ def error_by_horizon(bt: pd.DataFrame, model: str) -> pd.DataFrame:
                         / g.actual.sum().clip(lower=1e-9),
                         "pairs": g.size()})
     return out
+
+
+def window_total_error(bt: pd.DataFrame, k: int) -> pd.Series:
+    """WAPE % of k-month TOTALS (forecast made at one origin for the next k months, summed), by model.
+    Lumpy series (claims) are far more predictable as window totals than month by month."""
+    d = bt[bt.h <= k]
+    g = d.groupby(["model", "origin"]).agg(a=("actual", "sum"), f=("forecast", "sum"), n=("h", "size")).reset_index()
+    g = g[g.n == k]
+    g["ae"] = (g.f - g.a).abs()
+    gm = g.groupby("model")
+    return (100 * gm.ae.sum() / gm.a.sum().clip(lower=1e-9)).rename(f"{k}-month total error %")
 
 
 def best_model(lb: pd.DataFrame) -> str:

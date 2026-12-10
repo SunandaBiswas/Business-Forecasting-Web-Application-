@@ -261,7 +261,7 @@ fairly and uses the one that actually predicts best:
 - Ridge regression and a small MLP neural network on lag and seasonality features
 - An ensemble of ETS, Ridge and MLP
 
-**How to read the accuracy.** The backtest repeatedly pretends it is a past month, forecasts the next 6 months, and compares with
+**How to read the accuracy.** The backtest repeatedly pretends it is a past month, forecasts the next 14 months, and compares with
 reality. "WAPE" is the total absolute miss as a share of total actuals. The 80% range comes from those past misses, so it is
 an honest guide, not a theoretical one. For sums of several months the range shown (adding monthly lows and highs) is wider than needed.
 
@@ -270,5 +270,10 @@ The model uses past collections only: it knows nothing about pipeline, pricing, 
 stops paying (for example a large Marine account) shows up in the forecast only after it has already left the data.
 Use it as an independent cross-check next to the growth-rate report, not as a replacement for underwriting judgement.
 
-**Data.** Monthly premium by department, aggregated from the Collection Register by credit date; no client or policy details are stored in this app.
+**Data.** Monthly premium by department, aggregated from the Collection Register by credit date. The analysis pages also use
+monthly client-level aggregates of the Collection and Claim Registers (no policy-level rows).
+
+**Other pages.** *Premium vs Claims* (profitability, top payers and claimants, concentration), *Client Outlook* (which clients
+will pay and claim most, with an ML cross-check), *Claims Forecast (ML)*, *Growth-Rate vs ML* (the report's Nov-Dec method beside
+the models), *Excel Report Builder* (download a formatted report) and *Ask the Forecast* (chatbot).
 """)

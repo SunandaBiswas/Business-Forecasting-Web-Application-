@@ -1,12 +1,20 @@
 # GDIPLC Business Forecast
 
-Monthly premium-collection forecasting for Green Delta Insurance PLC, as a two-page Streamlit app:
+Premium and claims analysis and forecasting for Green Delta Insurance PLC, as a seven-page Streamlit app:
 
-1. **Forecast** (`app.py`): forecasts **Nov 2026 to Dec 2027** from the history since Jan 2021, with a short business-insight note under every chart.
-2. **Ask the Forecast** (`pages/1_Ask_the_Forecast.py`): a chatbot (RAG + Groq LLM) that answers plain-English questions from the app's own data.
+| Page | What it does |
+|---|---|
+| **Forecast** (`app.py`) | ML forecast of monthly premium, Nov 2026 to Dec 2027, with an insight note under every chart |
+| **Premium vs Claims** | Yearly premium vs claims paid, profit/(loss), claims ratio; top payers and claimants each year; client profitability; concentration; large clients gone quiet |
+| **Client Outlook** | Which clients will pay / claim most in the coming months (the report's growth-rate method, per client), with the ML forecast for the whole line as a cross-check |
+| **Claims Forecast (ML)** | ML forecast of monthly claims paid and the projected yearly claims ratio |
+| **Growth-Rate vs ML** | The report's Nov-Dec method (New / Existing, two bases, mid-point) beside the ML forecast |
+| **Excel Report Builder** | Pick business lines and sections, download a formatted Excel report (native charts, live formulas, insight notes) |
+| **Ask the Forecast** | Chatbot (RAG + Groq LLM) that answers plain-English questions from the app's own data |
 
-It is the machine-learning counterpart to the growth-rate method in the Business Forecast Report, in the spirit of the
-open-source project *Predictive analysis on Future sales*.
+Every analysis page and the report builder can run on the **bundled registers** or on **newer registers uploaded in the sidebar**
+(the management-report workbook with `Collection_Register` and `Claim_Register` sheets, or the two registers as xlsx/csv files).
+The analysis reproduces the *Marine Management Report - Premium vs Claims* workbook figure for figure, for any business line.
 
 ## What it forecasts
 Premium collected per month (BDT crore, by credit date) for All business, Marine, Fire, Misc, Motor, Engineering and Aviation.
@@ -29,18 +37,34 @@ Premium collected per month (BDT crore, by credit date) for All business, Marine
 
 For Marine no model clearly beats repeating last year on monthly error; the Nov-Dec total is the more dependable figure.
 
+## Claims forecasts (ML)
+Claims are far lumpier than premium: single months miss by 45-90% even for the best model (Motor is best, ~44%). The app therefore
+scores models on multi-month totals too, shows the 80% range, and flags the lines (Engineering, Aviation) where claims are too rare to forecast.
+
+## Differences from the Excel workbook
+- **Method-1 claims growth cell is blank.** `3.Calc_Clients!C2` (named `mGCa`) is empty, so the workbook applies 0% instead of the
+  Marine-wide -28.6%. Its Marine top-5 claims outlook (8.35 Cr) becomes about 7.1 Cr when corrected. The app can reproduce either.
+- **Extreme claims growth.** In lines with a few very large 2026 losses (Fire: +233%), the method multiplies every client's past claims
+  by that growth. The app warns and offers a cap.
+- IAR (industrial all risks) claims are counted under Fire, as IAR premium is.
+
 ## Files
 | File | Purpose |
 |---|---|
 | `app.py` | Forecast page |
-| `pages/1_Ask_the_Forecast.py` | Chatbot page |
+| `pages/1_Premium_vs_Claims.py` ... `pages/6_Ask_the_Forecast.py` | The other pages |
+| `registers.py` | Reads the Collection / Claim registers (workbook, xlsx or csv) and aggregates them by month, department, status and client |
+| `analysis.py` | Premium-vs-claims analysis, top clients, client outlook, growth-rate method, auto-written insights |
+| `excel_report.py` | The Excel report builder |
+| `prepare_data.py` | Rebuilds the bundled register aggregates from the workbook |
 | `forecasting.py` | Models, backtest, ranges |
 | `insights.py` | The business-insight notes (computed from the data, nothing hard-coded) |
 | `rag.py` | Knowledge base, retrieval, Groq call |
 | `common.py` | Shared constants and loaders |
-| `build_cache.py` | Re-computes `data/backtest_cache.csv.gz` and `data/forecast_cache.csv` |
-| `data/monthly_by_dept.csv` | Monthly premium (BDT crore) by department, aggregated from the Collection Register |
-| `test_app.py` | Headless smoke test of both pages |
+| `build_cache.py` | Re-computes the premium and claims backtests and forecasts in `data/` |
+| `data/monthly_by_dept.csv` | Monthly premium (BDT crore) by department |
+| `data/premium_client_monthly.csv.gz`, `data/claims_client_monthly.csv.gz` | Monthly premium / claims by department, status and client (largest 400 payers and 200 claimants per line; the rest pooled) |
+| `test_app.py` | Headless smoke test of every page |
 
 ## Run locally (Windows)
 ```
@@ -60,10 +84,15 @@ python -m streamlit run app.py
 2. On share.streamlit.io choose **Create app**, pick the repo, branch `main`, main file `app.py`.
 3. Add the key under **Settings > Secrets**, and restrict viewers to named company emails in **Share**.
 
-The bundled data is aggregated company premium and report totals (no client or policy details). Keep the repository private
+The bundled data is aggregated (no policy-level rows), but it **does include client (group) names with their monthly premium and
+claims**, which is commercially sensitive. Keep the repository private
 and check that company policy allows hosting it on a public cloud. Questions typed in the chat page are sent to Groq together with the matching data passages.
 
 ## Updating the data
-Aggregate the Collection Register to month and department (columns `month, dept, premium_cr`), replace `data/monthly_by_dept.csv`,
-update `DEFAULT_CUT` in `common.py` and `CUT` in `build_cache.py` and `rag.py`, then run `python build_cache.py`.
+Either upload the new registers in any page's sidebar (nothing to install; ML is retrained live), or refresh the bundled data:
+```
+python prepare_data.py "GDIPLC_Marine_Management_Report.xlsx"
+python build_cache.py
+```
+If the premium cut-off month moves, update `DEFAULT_CUT` in `common.py` and `CUT` in `build_cache.py` and `rag.py` first.
 The report figures in `rag.py` (passages `report/...`) are typed in and need updating by hand.

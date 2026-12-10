@@ -142,7 +142,62 @@ def build_kb() -> list[Chunk]:
             "Jan-Sep 2026: premium 137.2, claims 14.1; Jan-Sep 2025 comparable: premium 103.6, claims 19.7. Cumulative 2021-26: premium 759.7, claims 102.2, ratio 13.5%, premium less claims 657.4. "
             "Report Marine Nov-Dec 2026 forecast 33.4 and full-year 2026 estimate 179.5 (+11.1% vs 161.6). Claims data runs to 30 Sep 2026, premium to 31 Oct 2026, so the 2026 claims ratio is slightly understated.")),
     ]
+    chunks += claims_chunks()
     return chunks
+
+
+def claims_chunks() -> list[Chunk]:
+    """Passages from the premium-vs-claims analysis (registers) and the ML claims forecasts."""
+    import analysis as A
+    import registers as R
+    if not (DATA / "premium_client_monthly.csv.gz").exists():
+        return []
+    ds = R.load(DATA)
+    cf = pd.read_csv(DATA / "claims_forecast_cache.csv", parse_dates=["month"]) if (DATA / "claims_forecast_cache.csv").exists() else None
+    cb = pd.read_csv(DATA / "claims_backtest_cache.csv.gz", parse_dates=["origin", "month"]) if (DATA / "claims_backtest_cache.csv.gz").exists() else None
+    out = []
+    for s in ORDER:
+        yp = A.yearly_pvc(ds, s)
+        yrs = "; ".join(f"{r.Period}: premium {r['Premium received']:.1f}, claims {r['Claims paid']:.1f}, ratio {r['Claims ratio'] * 100:.1f}%"
+                        for _, r in yp.iterrows())
+        tp, tc = A.top_by_year(ds, s, "premium", 5), A.top_by_year(ds, s, "claims", 5)
+        lp, lc = list(tp)[-1], list(tc)[-1] if tc else None
+        cp = A.client_profitability(ds, s, 6)
+        prof = "; ".join(f"{i}: premium {r.Premium:.1f}, claims {r['Claims paid']:.1f}, ratio {r['Claims ratio'] * 100:.0f}%" for i, r in cp.iloc[:-1].iterrows())
+        out.append(Chunk(f"claims/{s}", f"{s} premium vs claims and top clients", (
+            f"{s} premium received vs claims paid (BDT crore, cash basis, gross; profit = premium minus claims paid): {yrs}. "
+            f"Top payers {lp}: " + ", ".join(f"{c} {v:.1f}" for c, v in tp[lp].items()) + ". "
+            + (f"Top claimants {lc}: " + ", ".join(f"{c} {v:.1f}" for c, v in tc[lc].items()) + ". " if lc else "")
+            + f"Client profitability 2021 to date: {prof}.")))
+        excl = list(A.dormant_clients(ds, s).index)
+        pp, w, ctx = A.project_premium_clients(ds, s, exclude=excl)
+        pc, wc, cctx = A.project_claims_clients(ds, s)
+        tpp = pp.drop(R.OTHER, errors="ignore").head(5)["Projected premium (used)"]
+        tcc = pc.drop(R.OTHER, errors="ignore").head(5)["Projected claims (mid-point)"]
+        txt = (f"{s} client outlook by the report's growth-rate method. Premium {w.label}: top 5 clients "
+               + ", ".join(f"{c} {v:.1f}" for c, v in tpp.items()) + f" (total {tpp.sum():.1f}); all clients {ctx['total_projected']:.1f} "
+               f"vs {ctx['total_last_year']:.1f} in the same months last year. "
+               + (f"Excluded as dormant (no premium in the last 4 months): {', '.join(excl)}; upper bound if they resumed {ctx['excluded_upper']:.1f}. " if excl else "")
+               + f"Claims {wc.label}: top 5 " + ", ".join(f"{c} {v:.1f}" for c, v in tcc.items())
+               + f" (total {tcc.sum():.1f}); all clients {cctx['total_projected']:.1f}, using {s} claims growth {cctx['growth_1'] * 100:+.0f}% vs last year.")
+        if cf is not None and s in set(cf.series):
+            f = cf[cf.series == s].set_index("month")
+            nxt = f[f.index.year == ds.claims_cut.year + 1]
+            win = f[(f.index >= wc.start) & (f.index <= wc.end)]
+            k7 = F.window_total_error(cb[cb.series == s], 7).get(f.model.iloc[0], np.nan) if cb is not None else np.nan
+            txt += (f" Machine-learning claims forecast ({F.MODELS[f.model.iloc[0]]}): {win.forecast.sum():.1f} for {wc.label} "
+                    f"(80% range {win.low.sum():.0f}-{win.high.sum():.0f}); {ds.claims_cut.year + 1} full year {nxt.forecast.sum():.1f} "
+                    f"(range {nxt.low.sum():.0f}-{nxt.high.sum():.0f}). Claims are lumpy: 7-month totals miss by about {k7:.0f}% in backtests.")
+        out.append(Chunk(f"outlook/{s}", f"{s} client outlook and claims forecast", txt))
+    ins = A.key_insights(ds, "MARINE", list(A.dormant_clients(ds, "MARINE").index))
+    out.append(Chunk("insights/MARINE", "Marine key insights", " ".join(f"{i}. {t}" for i, t in enumerate(ins, 1))))
+    out.append(Chunk("method/claims", "Claims and client outlook method", (
+        "Claims = claims paid (amount + survey fees) by payment date, from the Claim Register; premium = collections by credit date. "
+        "Client premium outlook: same months last year x (1 + client growth Jan-cut, capped at +100%), and the same with two years back; mid-point. "
+        "Client claims outlook: the client's claims in the same months last year x (1 + business-line claims growth), and with two years back; mid-point. "
+        "The original Excel workbook leaves the Method-1 claims growth cell blank (0%), so its Marine top-5 claims figure of 8.35 is overstated; "
+        "corrected it is about 7.1. ML claims forecasts use the same seven models as premium, on monthly claims since 2016.")))
+    return out
 
 
 # ------------------------------------------------------------------------------ retrieval
@@ -167,6 +222,12 @@ class Retriever:
                     sc[i] += 0.30
                 elif s == "ALL BUSINESS" and generic:
                     sc[i] += 0.20
+            if kind in ("claims", "outlook", "insights") and (s.lower() in ql or (s == "ALL BUSINESS" and generic)):
+                sc[i] += 0.25
+            if kind in ("claims", "outlook", "insights") and re.search(r"claim|ratio|profit|loss|client|customer|payer|top|outlook|dormant|epic|concentrat", ql):
+                sc[i] += 0.20
+            if c.id == "method/claims" and re.search(r"how.*(claim|client|outlook)|method|workbook|blank|8\.35", ql):
+                sc[i] += 0.30
             if kind == "report" and re.search(r"report|workbook|claims? ratio|claims|new business|renewal|79\.6|33\.4|490", ql):
                 sc[i] += 0.20
             if kind == "forecast" and re.search(r"forecast|predict|expect|next|202[67]|nov|dec|quarter|q[1-4]|will", ql):
