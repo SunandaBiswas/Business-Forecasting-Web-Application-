@@ -22,8 +22,8 @@ DATA = Path(__file__).parent / "data"
 ORDER = ["ALL BUSINESS", "MARINE", "FIRE", "MISC", "MOTOR", "ENGINEERING", "AVIATION"]
 CUT = pd.Timestamp("2026-10-01")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
-FALLBACK_MODEL = "llama-3.1-8b-instant"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+FALLBACK_MODEL = "openai/gpt-oss-20b"
 
 
 @dataclass
@@ -269,7 +269,7 @@ def ask_llm(question: str, hits: list[tuple[Chunk, float]], history: list[dict],
     for m in dict.fromkeys([model, FALLBACK_MODEL]):
         try:
             r = requests.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout,
-                              json={"model": m, "messages": msgs, "temperature": temperature, "max_tokens": 1500})
+                              json={"model": m, "messages": msgs, "temperature": temperature, "max_tokens": 4000, "reasoning_effort": "low"})
         except requests.RequestException as e:
             return None, f"Could not reach Groq ({type(e).__name__})."
         if r.status_code == 200:
