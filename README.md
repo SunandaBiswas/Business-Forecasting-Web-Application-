@@ -4,11 +4,11 @@ Premium and claims analysis and forecasting for Green Delta Insurance PLC, as a 
 
 | Page | What it does |
 |---|---|
-| **Forecast** (`app.py`) | ML forecast of monthly premium, Nov 2026 to Dec 2027, with an insight note under every chart |
+| **All Business** (`all_business.py`, launched via `app.py`) | Forecast of monthly premium by the best of 7 models (Holt-Winters, SARIMA, Ridge, MLP, ...), Nov 2026 to Dec 2027, with an insight note under every chart |
 | **Premium vs Claims** | Yearly premium vs claims paid, profit/(loss), claims ratio; top payers and claimants each year; client profitability; concentration; large clients gone quiet |
-| **Client Outlook** | Which clients will pay / claim most in the coming months (the report's growth-rate method, per client), with the ML forecast for the whole line as a cross-check |
-| **Claims Forecast (ML)** | ML forecast of monthly claims paid and the projected yearly claims ratio |
-| **Growth-Rate vs ML** | The report's Nov-Dec method (New / Existing, two bases, mid-point) beside the ML forecast |
+| **Client Outlook** | Which clients will pay / claim most in the coming months (the report's growth-rate method, per client), with the best model's forecast for the whole line as a cross-check |
+| **Claims Forecast Models** | Forecast of monthly claims paid by the best of 7 models (e.g. SARIMA, Ridge regression) and the projected yearly claims ratio |
+| **Growth-Rate vs Forecast Models** | The report's Nov-Dec method (New / Existing, two bases, mid-point) beside the best model's forecast (e.g. Holt-Winters ETS) |
 | **Excel Report Builder** | Pick business lines and sections, download a formatted Excel report (native charts, live formulas, insight notes) |
 | **Ask the Forecast** | Chatbot (RAG + Groq LLM) that answers plain-English questions from the app's own data |
 
@@ -51,7 +51,8 @@ scores models on multi-month totals too, shows the 80% range, and flags the line
 ## Files
 | File | Purpose |
 |---|---|
-| `app.py` | Forecast page |
+| `app.py` | Entry point (sidebar page names) |
+| `all_business.py` | All Business forecast page |
 | `pages/1_Premium_vs_Claims.py` ... `pages/6_Ask_the_Forecast.py` | The other pages |
 | `registers.py` | Reads the Collection / Claim registers (workbook, xlsx or csv) and aggregates them by month, department, status and client |
 | `analysis.py` | Premium-vs-claims analysis, top clients, client outlook, growth-rate method, auto-written insights |

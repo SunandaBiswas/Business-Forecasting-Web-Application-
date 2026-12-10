@@ -3,8 +3,8 @@ import time
 
 from streamlit.testing.v1 import AppTest
 
-PAGES = ["app.py", "pages/1_Premium_vs_Claims.py", "pages/2_Client_Outlook.py", "pages/3_Claims_Forecast_ML.py",
-         "pages/4_Growth_Rate_vs_ML.py", "pages/5_Excel_Report_Builder.py", "pages/6_Ask_the_Forecast.py"]
+PAGES = ["all_business.py", "pages/1_Premium_vs_Claims.py", "pages/2_Client_Outlook.py", "pages/3_Claims_Forecast_Models.py",
+         "pages/4_Growth_Rate_vs_Forecast_Models.py", "pages/5_Excel_Report_Builder.py", "pages/6_Ask_the_Forecast.py"]
 LINES = ["ALL BUSINESS", "MARINE", "FIRE", "MISC", "MOTOR", "ENGINEERING", "AVIATION"]
 t0 = time.time()
 fails = 0
