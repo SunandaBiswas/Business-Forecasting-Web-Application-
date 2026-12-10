@@ -278,7 +278,11 @@ def ask_llm(question: str, hits: list[tuple[Chunk, float]], history: list[dict],
             return None, "Groq rejected the API key (401). Check the key in .streamlit/secrets.toml."
         if r.status_code == 429:
             return None, "Groq rate limit reached (429). Wait a minute and try again."
-        last_err = f"Groq error {r.status_code} for model {m}."
+        try:
+            detail = r.json().get("error", {}).get("message", "")
+        except Exception:
+            detail = ""
+        last_err = (last_err + " " if last_err else "") + f"Groq error {r.status_code} for model {m}: {detail[:150]}"
     return None, last_err
 
 

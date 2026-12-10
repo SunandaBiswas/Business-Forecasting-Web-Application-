@@ -32,7 +32,7 @@ else:
     if not key:
         st.sidebar.warning("No key: answers will show the matching facts without the LLM.")
 llm = st.sidebar.text_input("LLM model", rag.DEFAULT_MODEL)
-topk = st.sidebar.slider("Facts retrieved per question", 2, 8, 5)
+topk = 5
 if st.sidebar.button("Clear chat"):
     st.session_state.pop("msgs", None)
     st.rerun()
