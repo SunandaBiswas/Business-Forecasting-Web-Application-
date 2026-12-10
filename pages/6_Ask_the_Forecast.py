@@ -25,18 +25,16 @@ ret = get_retriever()
 key = get_key()
 
 st.sidebar.title("💬 Ask the Forecast")
-if key:
-    st.sidebar.success("Groq key loaded from secrets")
-else:
+if not key:
     key = st.sidebar.text_input("Groq API key", type="password", help="Or add GROQ_API_KEY to .streamlit/secrets.toml")
     if not key:
         st.sidebar.warning("No key: answers will show the matching facts without the LLM.")
-llm = st.sidebar.text_input("LLM model", rag.DEFAULT_MODEL)
-topk = st.sidebar.slider("Facts retrieved per question", 2, 8, 5)
+llm = rag.DEFAULT_MODEL
+topk = 5
 if st.sidebar.button("Clear chat"):
     st.session_state.pop("msgs", None)
     st.rerun()
-st.sidebar.caption("The assistant answers only from the app's own data: premium history and forecasts, claims paid and the ML "
+st.sidebar.caption("The assistant answers only from the app's own data: premium history and forecasts, claims paid and the forecasting-model "
                    "claims forecasts, top clients and the client outlook, backtest accuracy, and the aggregated report figures.")
 
 st.title("Ask the Forecast")
