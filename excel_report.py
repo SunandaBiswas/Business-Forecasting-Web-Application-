@@ -1,4 +1,4 @@
-"""Build a formatted Excel management report (premium vs claims, client outlook, growth-rate and ML forecasts)
+"""Build a formatted Excel management report (premium vs claims, client outlook, growth-rate and statistical / machine-learning forecasts)
 from whatever register data is loaded. Pure python + xlsxwriter: native Excel charts, live formulas for the
 derived columns (profit, claims ratio, mid-point), and the auto-generated insight notes."""
 from __future__ import annotations
@@ -18,10 +18,10 @@ SECTIONS = {
     "pvc": "Premium vs claims by year (profit / loss, claims ratio)",
     "top": "Top payers and top claimants by year",
     "profit": "Client profitability & concentration (incl. dormant clients)",
-    "outlook": "Client outlook - premium and claims (growth-rate method + ML check)",
-    "growth": "Rest-of-year forecast: growth-rate (New / Existing) vs ML",
-    "ml_prem": "ML premium forecast (monthly, 80% range, model accuracy)",
-    "ml_claims": "ML claims forecast and projected claims ratio",
+    "outlook": "Client outlook - premium and claims (growth-rate method + best forecasting model as a check)",
+    "growth": "Rest-of-year forecast: growth-rate (New / Existing) vs the best forecasting model",
+    "ml_prem": "Premium forecast by the best model (monthly, 80% range, accuracy of all 7 models)",
+    "ml_claims": "Claims forecast by the best model and projected claims ratio",
     "data": "Monthly premium & claims data",
 }
 SHORT = {"ALL BUSINESS": "ALL", "MARINE": "MAR", "FIRE": "FIR", "MISC": "MSC", "MOTOR": "MTR", "ENGINEERING": "ENG", "AVIATION": "AVN"}
@@ -393,12 +393,12 @@ def _outlook(w: _W, ds, dept, o: Options, ml: dict):
     if "claims" in ml:
         f, lo, hi, n = _wsum(ml["claims"][2], wc.start, wc.end)
         if n == len(pd.date_range(wc.start, wc.end, freq="MS")):
-            ws.write(rr + 2, 1, f"Machine-learning claims forecast for the line ({F.MODELS.get(ml['claims'][2]['model'].iloc[0], '')})")
+            ws.write(rr + 2, 1, f"{F.MODELS.get(ml['claims'][2]['model'].iloc[0], 'Model')} claims forecast for the line")
             ws.write(rr + 2, 2, f, w.f["num"])
             ws.write(rr + 2, 3, f"80% range {lo:,.1f} - {hi:,.1f}", w.f["sub"])
     if o.claims_growth_cap is None and max(abs(cctx["growth_1"]), abs(cctx["growth_2"])) > 0.5:
         ws.write(rr + 4, 1, f"Caution: the line's claims growth is extreme ({A.fmt_pct(cctx['growth_1'])} / {A.fmt_pct(cctx['growth_2'])}), usually from a few "
-                            "very large losses; the client claims projection is likely overstated. Compare with the ML figure.", w.f["sub"])
+                            "very large losses; the client claims projection is likely overstated. Compare with the forecasting-model figure.", w.f["sub"])
     if o.workbook_claims_mode:
         ws.write(rr + 3, 1, f"Workbook mode: Method 1 growth set to 0% as in the original workbook (correct value {A.fmt_pct(cctx['growth_1'])}).", w.f["sub"])
     msg = (f"Premium: the top {o.top_n} clients are expected to pay {top['Projected premium (used)'].sum():.1f} Cr over {wnd.label}, led by "
@@ -417,18 +417,19 @@ def _growth(w: _W, ds, dept, o: Options, ml: dict):
     g = A.growth_rate_rest_of_year(ds, dept)
     if g["month"] == 12:
         return
-    ws = w.sheet(f"{SHORT[dept]} 6.Growth_vs_ML")
+    ws = w.sheet(f"{SHORT[dept]} 6.Growth_vs_Model")
     ws.set_column(0, 0, 14)
     ws.set_column(1, 9, 15)
     yr = g["year"]
-    ws.write(0, 0, f"{dept.title()} - {g['window']} forecast: growth-rate (report) vs machine learning (BDT Cr)", w.f["title"])
+    MN = F.MODELS.get(str(ml["premium"][2]["model"].iloc[0]), "model") if "premium" in ml else "model"
+    ws.write(0, 0, f"{dept.title()} - {g['window']} forecast: growth-rate (report) vs {MN} (BDT Cr)", w.f["title"])
     bm = g["by_month"].rename(columns={"last_year": f"Actual {yr - 1}", "two_years_back": f"Actual {yr - 2}", "m1": "Method 1",
                                         "m2": "Method 2", "mid": "Mid-point"}).copy()
     if "premium" in ml:
         fc = ml["premium"][2]
-        bm["ML forecast"] = fc.forecast.reindex(bm.index).values
-        bm["ML low"] = fc.low.reindex(bm.index).values
-        bm["ML high"] = fc.high.reindex(bm.index).values
+        bm[f"{MN} forecast"] = fc.forecast.reindex(bm.index).values
+        bm[f"{MN} low"] = fc.low.reindex(bm.index).values
+        bm[f"{MN} high"] = fc.high.reindex(bm.index).values
     bm.index.name = "Month"
     a, b = w.table(ws, 2, 0, bm)
     for r in range(a, b + 1):
@@ -440,7 +441,7 @@ def _growth(w: _W, ds, dept, o: Options, ml: dict):
     rows = [(f"Collection Jan-{A.mon(g['month'])} {yr}", g["ytd"]), (f"Growth-rate full year {yr}", g["full_year"]),
             (f"Full year {yr - 1} (actual)", g["prev_full"])]
     if "premium" in ml:
-        rows.append((f"ML full year {yr}", g["ytd"] + _wsum(ml["premium"][2], bm.index[0], bm.index[-1])[0]))
+        rows.append((f"{MN} full year {yr}", g["ytd"] + _wsum(ml["premium"][2], bm.index[0], bm.index[-1])[0]))
     if not np.isnan(g["q4"]):
         rows += [(f"Q4 {yr} estimate (growth-rate)", g["q4"]), (f"Q4 {yr - 1} actual", g["q4_prev"])]
     for i, (l, v) in enumerate(rows):
@@ -450,10 +451,10 @@ def _growth(w: _W, ds, dept, o: Options, ml: dict):
     sh = ws.get_name()
     ch = w.wb.add_chart({"type": "line"})
     for col, nm, colr in [(1, f"Actual {yr - 1}", "#2F6690"), (2, f"Actual {yr - 2}", GREY), (5, "Growth-rate mid-point", AMBER)] + \
-            ([(6, "ML forecast", "#7B2CBF")] if "premium" in ml else []):
+            ([(6, f"{MN} forecast", "#7B2CBF")] if "premium" in ml else []):
         ch.add_series({"name": nm, "categories": [sh, a, 0, b, 0], "values": [sh, a, col, b, col], "line": {"color": colr, "width": 2.25},
                        "marker": {"type": "circle"}})
-    ch.set_title({"name": f"{g['window']}: growth-rate vs ML"})
+    ch.set_title({"name": f"{g['window']}: growth-rate vs {MN}"})
     ch.set_legend({"position": "bottom"})
     ch.set_size({"width": 720, "height": 320})
     ws.insert_chart(r + len(rows) + 1, 0, ch)
@@ -466,15 +467,15 @@ def _growth(w: _W, ds, dept, o: Options, ml: dict):
 def _ml(w: _W, ds, dept, o: Options, kind: str, res, prem_res=None):
     y, bt, fc = res
     nm = "Premium" if kind == "premium" else "Claims"
-    ws = w.sheet(f"{SHORT[dept]} {'7.ML_Premium' if kind == 'premium' else '8.ML_Claims'}")
+    ws = w.sheet(f"{SHORT[dept]} {'7.Premium_Forecast' if kind == 'premium' else '8.Claims_Forecast'}")
     ws.set_column(0, 0, 12)
     ws.set_column(1, 8, 14)
     best = str(fc["model"].iloc[0])
     lb = F.leaderboard(bt)
-    ws.write(0, 0, f"{dept.title()} - machine-learning {nm.lower()} forecast (BDT Cr), model: {F.MODELS.get(best, best)}", w.f["title"])
+    ws.write(0, 0, f"{dept.title()} - {nm.lower()} forecast by {F.MODELS.get(best, best)} (best of 7 models in backtest, BDT Cr)", w.f["title"])
     hist = y[y.index > y.index[-1] - pd.DateOffset(months=24)]
     t = pd.DataFrame({"Actual": hist}).reindex(hist.index.union(fc.index))
-    t["Forecast"] = fc.forecast
+    t[f"{F.MODELS.get(best, best)} forecast"] = fc.forecast
     t["Low (10%)"] = fc.low
     t["High (90%)"] = fc.high
     t.index.name = "Month"
@@ -482,7 +483,7 @@ def _ml(w: _W, ds, dept, o: Options, kind: str, res, prem_res=None):
     sh = ws.get_name()
     ch = w.wb.add_chart({"type": "line"})
     ch.add_series({"name": "Actual", "categories": [sh, a, 0, b, 0], "values": [sh, a, 1, b, 1], "line": {"color": GREEN if kind == "premium" else RED, "width": 2.25}})
-    ch.add_series({"name": "Forecast", "categories": [sh, a, 0, b, 0], "values": [sh, a, 2, b, 2], "line": {"color": AMBER, "width": 2.25, "dash_type": "dash"}})
+    ch.add_series({"name": f"{F.MODELS.get(best, best)} forecast", "categories": [sh, a, 0, b, 0], "values": [sh, a, 2, b, 2], "line": {"color": AMBER, "width": 2.25, "dash_type": "dash"}})
     ch.add_series({"name": "Low (10%)", "categories": [sh, a, 0, b, 0], "values": [sh, a, 3, b, 3], "line": {"color": "#BBBBBB", "width": 1}})
     ch.add_series({"name": "High (90%)", "categories": [sh, a, 0, b, 0], "values": [sh, a, 4, b, 4], "line": {"color": "#BBBBBB", "width": 1}})
     ch.set_title({"name": f"{dept.title()} {nm.lower()}: actual and forecast"})
@@ -563,11 +564,13 @@ def _summary(w: _W, ds, o: Options, mls: dict, sheet_names: list[str]):
         if "premium" in ml:
             fc = ml["premium"][2]
             nxt = fc[fc.index.year == k["year"] + 1]
-            r[f"ML premium {k['year'] + 1}"] = nxt.forecast.sum() if len(nxt) == 12 else np.nan
+            r[f"Forecast premium {k['year'] + 1}"] = nxt.forecast.sum() if len(nxt) == 12 else np.nan
+            r["Premium model"] = F.MODELS.get(str(fc["model"].iloc[0]), "")
         if "claims" in ml:
             fc = ml["claims"][2]
             nxt = fc[fc.index.year == k["year"] + 1]
-            r[f"ML claims {k['year'] + 1}"] = nxt.forecast.sum() if len(nxt) == 12 else np.nan
+            r[f"Forecast claims {k['year'] + 1}"] = nxt.forecast.sum() if len(nxt) == 12 else np.nan
+            r["Claims model"] = F.MODELS.get(str(fc["model"].iloc[0]), "")
         rows.append(r)
     t = pd.DataFrame(rows).set_index("Business line")
     pc = {c: ("pctp" if "growth" in c else "pct") for c in t.columns if "growth" in c or "ratio" in c}
@@ -584,8 +587,8 @@ def _sheet_plan(ds: Dataset, o: Options, ml_results: dict) -> list[str]:
         ml, p = ml_results.get(d, {}), SHORT[d]
         for key, nm, ok in [("insights", "1.Insights", True), ("pvc", "2.Prem_vs_Claims", True), ("top", "3.Top_Clients", True),
                             ("profit", "4.Client_Profit", True), ("outlook", "5.Client_Outlook", True),
-                            ("growth", "6.Growth_vs_ML", ds.prem_cut.month != 12), ("ml_prem", "7.ML_Premium", "premium" in ml),
-                            ("ml_claims", "8.ML_Claims", "claims" in ml), ("data", "9.Monthly_Data", True)]:
+                            ("growth", "6.Growth_vs_Model", ds.prem_cut.month != 12), ("ml_prem", "7.Premium_Forecast", "premium" in ml),
+                            ("ml_claims", "8.Claims_Forecast", "claims" in ml), ("data", "9.Monthly_Data", True)]:
             if key in o.sections and ok:
                 names.append(f"{p} {nm}")
     return names

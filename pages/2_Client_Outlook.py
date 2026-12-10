@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import analysis as A
-from common import AMBER, BLUE, GREEN, GREY, RED, dataset_sidebar, dept_picker, ml_claims, ml_premium, model_name, note, window_sum
+from common import AMBER, BLUE, GREEN, GREY, RED, dataset_sidebar, dept_picker, ml_claims, ml_premium, algo, note, window_sum
 from registers import OTHER
 
 st.set_page_config(page_title="Client Outlook", page_icon="🔭", layout="wide")
@@ -71,9 +71,9 @@ with tab1:
     live = pp[~pp["Excluded"]]
     share = live[base_col] / max(live[base_col].sum(), 1e-9)
     if mlp_n == months_w:
-        show["ML line total x client share"] = (share.reindex(show.index).fillna(0) * mlp).values
+        show[f"{algo(pfc)} line total x client share"] = (share.reindex(show.index).fillna(0) * mlp).values
     cols = ["Projected premium (used)", "Method 1", "Method 2", base_col] + [c for c in show.columns if c.startswith("Premium Jan")][:1] \
-        + [c for c in show.columns if c.startswith("Growth vs")][:1] + (["ML line total x client share"] if mlp_n == months_w else [])
+        + [c for c in show.columns if c.startswith("Growth vs")][:1] + ([f"{algo(pfc)} line total x client share"] if mlp_n == months_w else [])
     st.dataframe(show[cols].round(2), width="stretch")
     f = go.Figure()
     f.add_bar(x=show.index, y=show["Method 1"], name="Method 1 (vs last year)", marker_color=GREY)
@@ -89,18 +89,18 @@ with tab1:
     if mlp_n == months_w:
         a, b, c = st.columns(3)
         a.metric("Growth-rate, all clients", f"{ctx['total_projected']:,.1f} Cr")
-        b.metric(f"ML forecast ({model_name(pfc)})", f"{mlp:,.1f} Cr", f"range {mlp_lo:,.0f} - {mlp_hi:,.0f}", delta_color="off")
+        b.metric(f"{algo(pfc)} forecast", f"{mlp:,.1f} Cr", f"range {mlp_lo:,.0f} - {mlp_hi:,.0f}", delta_color="off")
         c.metric("Same months last year (actual)", f"{ctx['total_last_year']:,.1f} Cr")
         gap = A.pct(ctx["total_projected"], mlp)
         note(f"The client-by-client growth-rate total ({ctx['total_projected']:.1f} Cr) is {abs(gap):.0%} "
-             f"{'above' if gap > 0 else 'below'} the ML forecast for {name} ({mlp:.1f} Cr) over {w.label}. "
-             + ("The two agree within the ML range, so the outlook is consistent." if mlp_lo <= ctx["total_projected"] <= mlp_hi else
-                "The gap is outside the ML range: check the excluded clients and any one-off premium in last year's base. "
-                "The ML model learns from all history, so it only sees a lost client after the loss shows in the data; the growth-rate "
+             f"{'above' if gap > 0 else 'below'} the {algo(pfc)} forecast for {name} ({mlp:.1f} Cr) over {w.label}. "
+             + (f"The two agree within the {algo(pfc)} range, so the outlook is consistent." if mlp_lo <= ctx["total_projected"] <= mlp_hi else
+                f"The gap is outside the {algo(pfc)} range: check the excluded clients and any one-off premium in last year's base. "
+                f"{algo(pfc)} learns from all history, so it only sees a lost client after the loss shows in the data; the growth-rate "
                 "method removes it at once when excluded.")
-             + " The 'ML line total x client share' column splits the ML total by each client's weight in the same months last year.")
+             + f" The '{algo(pfc)} line total x client share' column splits that total by each client's weight in the same months last year.")
     else:
-        st.info(f"The ML forecast covers {mlp_n} of the {months_w} outlook months; choose an earlier end month for a full comparison.")
+        st.info(f"The {algo(pfc)} forecast covers {mlp_n} of the {months_w} outlook months; choose an earlier end month for a full comparison.")
     if len(topP):
         lead = topP.index[0]
         r = topP.iloc[0]
@@ -120,7 +120,7 @@ with tab2:
         st.warning(f"The {name}-wide claims growth is extreme ({A.fmt_pct(cctx['growth_1'])} vs {cctx['year'] - 1}, "
                    f"{A.fmt_pct(cctx['growth_2'])} vs {cctx['year'] - 2}), usually because of a few very large losses this year. "
                    f"The method multiplies every client's past claims by it, so the projection is likely overstated. Compare with the "
-                   f"ML figure below, or cap the growth in the sidebar.")
+                   f"forecasting-model figure below (SARIMA / Holt-Winters / Ridge / MLP, whichever tested best), or cap the growth in the sidebar.")
     if wb_mode:
         st.warning(f"Workbook mode: Method 1 uses 0% growth because the workbook's growth cell is blank. The correct growth is "
                    f"{A.fmt_pct(cctx['growth_1'])}.")
@@ -140,16 +140,16 @@ with tab2:
     if mlc_n == months_c:
         a, b, c = st.columns(3)
         a.metric("Growth-rate, all clients", f"{cctx['total_projected']:,.1f} Cr")
-        b.metric(f"ML forecast ({model_name(cfc)})", f"{mlc:,.1f} Cr", f"range {mlc_lo:,.0f} - {mlc_hi:,.0f}", delta_color="off")
+        b.metric(f"{algo(cfc)} forecast", f"{mlc:,.1f} Cr", f"range {mlc_lo:,.0f} - {mlc_hi:,.0f}", delta_color="off")
         c.metric("Same months last year (actual)", f"{cctx['total_last_year']:,.1f} Cr")
         ratio_ml = mlc / mlp if mlp_n == months_w and mlp else np.nan
-        note(f"Expected claims for {name} over {wc.label}: {cctx['total_projected']:.1f} Cr by growth rate and {mlc:.1f} Cr by the ML model. "
-             f"Claims arrive in large, irregular payments, so either figure can be overtaken by one big loss; the ML range "
+        note(f"Expected claims for {name} over {wc.label}: {cctx['total_projected']:.1f} Cr by growth rate and {mlc:.1f} Cr by {algo(cfc)}. "
+             f"Claims arrive in large, irregular payments, so either figure can be overtaken by one big loss; the {algo(cfc)} range "
              f"({mlc_lo:.0f}-{mlc_hi:.0f} Cr) is the more honest guide. See the Claims Forecast page for its accuracy."
-             + (f" Set against the ML premium forecast, the implied claims ratio is about {ratio_ml:.0%} (windows differ by a month)."
+             + (f" Set against the {algo(pfc)} premium forecast, the implied claims ratio is about {ratio_ml:.0%} (windows differ by a month)."
                 if ratio_ml == ratio_ml else ""))
     else:
-        st.info(f"The ML forecast covers {mlc_n} of the {months_c} months.")
+        st.info(f"The {algo(cfc)} forecast covers {mlc_n} of the {months_c} months.")
 
 with tab3:
     st.markdown(f"""
@@ -161,7 +161,7 @@ with tab3:
 **Claims, per client:** the client's own claims in the same months last year x (1 + the {name}-wide claims growth Jan-{A.mon(cctx['month'])}),
 and the same with two years back; mid-point = average. Client claims are too lumpy for client-level growth.
 
-**Machine-learning cross-check:** seven models (seasonal naive, growth-rate, Holt-Winters, SARIMA, Ridge, MLP neural net, ensemble) are
+**Forecasting-model cross-check:** seven models (seasonal naive, growth-rate, Holt-Winters, SARIMA, Ridge, MLP neural net, ensemble) are
 backtested on the monthly totals of the whole business line, and the most accurate one forecasts the same window. Its 80% range comes
 from its own past misses.
 

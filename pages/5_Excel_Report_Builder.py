@@ -92,9 +92,9 @@ with st.expander("What goes into each section"):
 | Premium vs claims | `2.Prem_vs_Claims` | KPIs, yearly premium / claims / profit / claims ratio (live formulas), combo chart |
 | Top clients | `3.Top_Clients` | Top payers and top claimants for every year, bar charts for the latest year |
 | Client profitability | `4.Client_Profit` | Premium, claims, profit and claims ratio per client, concentration note, clients gone quiet |
-| Client outlook | `5.Client_Outlook` | Projected premium and claims per client (Method 1 / 2 / mid-point as formulas), ML total for the line |
-| Growth-rate vs ML | `6.Growth_vs_ML` | Remaining months of the year: report method (New / Existing) beside the ML forecast, full year and Q4 |
-| ML premium | `7.ML_Premium` | Monthly forecast with 80% range, model-accuracy table, line chart |
-| ML claims | `8.ML_Claims` | Monthly claims forecast, accuracy (incl. 7-month totals), projected yearly claims ratio |
+| Client outlook | `5.Client_Outlook` | Projected premium and claims per client (Method 1 / 2 / mid-point as formulas), total for the line from the best forecasting model |
+| Growth-rate vs forecast model | `6.Growth_vs_Model` | Remaining months of the year: report method (New / Existing) beside the best model's forecast (e.g. Holt-Winters, SARIMA), full year and Q4 |
+| Premium forecast | `7.Premium_Forecast` | Monthly forecast by the best model, 80% range, accuracy of all 7 models, line chart |
+| Claims forecast | `8.Claims_Forecast` | Monthly claims forecast by the best model, accuracy (incl. 7-month totals), projected yearly claims ratio |
 | Monthly data | `9.Monthly_Data` | Month-by-month premium, claims and claims ratio, filterable |
 """)

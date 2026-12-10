@@ -151,5 +151,15 @@ def window_sum(fc: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> tupl
     return float(f.forecast.sum()), float(f.low.sum()), float(f.high.sum()), len(f)
 
 
+ALGO = {"snaive": "Seasonal naive", "growth_rpt": "Growth-rate", "ets": "Holt-Winters (ETS)", "sarima": "SARIMA",
+        "ridge": "Ridge regression", "mlp": "MLP neural network", "ensemble": "Ensemble (ETS + Ridge + MLP)"}
+
+
+def algo(fc: pd.DataFrame) -> str:
+    """Short name of the algorithm that produced a forecast, for labels (e.g. 'SARIMA', 'Holt-Winters (ETS)')."""
+    k = str(fc["model"].iloc[0]) if "model" in fc and len(fc) else ""
+    return ALGO.get(k, k or "best model")
+
+
 def model_name(fc: pd.DataFrame) -> str:
     return F.MODELS.get(str(fc["model"].iloc[0]), str(fc["model"].iloc[0])) if "model" in fc else "best model"
