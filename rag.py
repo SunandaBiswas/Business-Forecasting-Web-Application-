@@ -252,7 +252,10 @@ SYSTEM = (
     "Cite the passage ids you used in square brackets, e.g. [forecast/MARINE]. "
     "When you give a forecast, mention the 80% range or the model's typical error. "
     "If the context does not contain the answer, say so plainly and say what data would be needed. "
-    "Keep answers short: a direct answer first, then 2-4 bullets if useful. No investment or underwriting advice."
+    "FORMAT: whenever your answer contains numbers (forecasts, premiums, claims, ratios, clients, accuracy, comparisons), "
+    "present them in a GitHub markdown table with clear column headers and units (BDT Cr), one row per month/client/line/model, "
+    "never as numbers buried in sentences or bullets. Give a one-sentence direct answer first, then the table(s), then at most 2 short bullets. "
+    "Put a single metric type per table and keep cells plain numbers (no extra words). No investment or underwriting advice."
 )
 
 
@@ -266,7 +269,7 @@ def ask_llm(question: str, hits: list[tuple[Chunk, float]], history: list[dict],
     for m in dict.fromkeys([model, FALLBACK_MODEL]):
         try:
             r = requests.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout,
-                              json={"model": m, "messages": msgs, "temperature": temperature, "max_tokens": 600})
+                              json={"model": m, "messages": msgs, "temperature": temperature, "max_tokens": 1500})
         except requests.RequestException as e:
             return None, f"Could not reach Groq ({type(e).__name__})."
         if r.status_code == 200:
@@ -279,7 +282,69 @@ def ask_llm(question: str, hits: list[tuple[Chunk, float]], history: list[dict],
     return None, last_err
 
 
+_ITEM = re.compile(r"([^:;.\n]{2,45}):\s*(-?\d[\d,]*\.?\d*)%?\s*(?:\(80% range\s*(-?[\d.]+)\s*-\s*(-?[\d.]+)\))?")
+
+
+def _md_table(df: pd.DataFrame) -> str:
+    rows = ["| " + " | ".join(map(str, df.columns)) + " |", "|" + "---|" * len(df.columns)]
+    rows += ["| " + " | ".join("" if pd.isna(v) else str(v) for v in r) + " |" for r in df.itertuples(index=False)]
+    return "\n".join(rows)
+
+
+def chunk_table(c: Chunk) -> pd.DataFrame | None:
+    """Pull 'label: number (80% range a-b)' items out of a passage into a table."""
+    rows = []
+    for m in _ITEM.finditer(c.text):
+        label = re.sub(r"^[\s,()]*(and|monthly)?\s*", "", m.group(1).strip(), flags=re.I).strip(" ,()")
+        if label:
+            rows.append((label, m.group(2).replace(",", ""), m.group(3), m.group(4)))
+    if len(rows) < 2:
+        return None
+    df = pd.DataFrame(rows, columns=["Item", "Value (Cr / %)", "Low (80%)", "High (80%)"])
+    return df.dropna(axis=1, how="all")
+
+
+def tables_from_markdown(text: str) -> list[pd.DataFrame]:
+    """Every markdown table in `text` as a DataFrame (numeric cells converted to numbers)."""
+    out, block = [], []
+    for line in text.splitlines() + [""]:
+        if line.strip().startswith("|"):
+            block.append(line.strip())
+            continue
+        if len(block) >= 2:
+            cells = [[c.strip() for c in b.strip("|").split("|")] for b in block]
+            cells = [r for r in cells if not all(re.fullmatch(r":?-{2,}:?|-+", c) or not c for c in r)]
+            if len(cells) >= 2:
+                w = len(cells[0])
+                df = pd.DataFrame([(r + [""] * w)[:w] for r in cells[1:]], columns=cells[0])
+                for col in df.columns:
+                    num = pd.to_numeric(df[col].str.replace(",", "").str.replace("%", "").str.strip(), errors="coerce")
+                    if num.notna().sum() == (df[col].str.strip() != "").sum() and num.notna().any():
+                        df[col] = num
+                out.append(df)
+        block = []
+    return out
+
+
+def to_excel(tables: list[pd.DataFrame], question: str, hits: list[tuple[Chunk, float]]) -> bytes:
+    import io
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="xlsxwriter") as xw:
+        for i, df in enumerate(tables, 1):
+            df.to_excel(xw, sheet_name=f"Table {i}", index=False)
+            ws = xw.sheets[f"Table {i}"]
+            for j, col in enumerate(df.columns):
+                ws.set_column(j, j, max(12, min(45, int(df[col].astype(str).str.len().max() or 0) + 2, len(str(col)) + 6)))
+        pd.DataFrame({"Question": [question]}).to_excel(xw, sheet_name="Source", index=False)
+        pd.DataFrame([(c.id, c.title) for c, _ in hits], columns=["Passage", "Title"]).to_excel(xw, sheet_name="Source", index=False, startrow=3)
+    return buf.getvalue()
+
+
 def retrieval_only_answer(hits: list[tuple[Chunk, float]]) -> str:
     if not hits:
         return "I could not find anything relevant in the forecast data for that question."
-    return "Here are the most relevant facts from the data:\n\n" + "\n\n".join(f"**{c.title}** [{c.id}]\n{c.text}" for c, _ in hits[:3])
+    parts = ["Here are the most relevant facts from the data (figures in BDT Cr):"]
+    for c, _ in hits[:3]:
+        df = chunk_table(c)
+        parts.append(f"**{c.title}** [{c.id}]\n\n" + (_md_table(df) if df is not None else c.text))
+    return "\n\n".join(parts)

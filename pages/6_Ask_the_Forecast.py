@@ -62,9 +62,20 @@ if not st.session_state.msgs:
         if cols[i % 3].button(q, key=f"idea{i}", width="stretch"):
             picked = q
 
-for m in st.session_state.msgs:
+def excel_button(ans: str, question: str, hits_or_src, key: str):
+    tables = rag.tables_from_markdown(ans)
+    if tables:
+        hits = [(rag.Chunk(i, t, ""), 0) for i, t, _ in hits_or_src]
+        st.download_button("⬇️ Download tables as Excel", rag.to_excel(tables, question, hits),
+                           file_name="forecast_answer.xlsx", key=key,
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+for n, m in enumerate(st.session_state.msgs):
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
+        if m["role"] == "assistant":
+            excel_button(m["content"], m.get("q", ""), m.get("sources", []), f"dl{n}")
         if m.get("sources"):
             with st.expander("Facts used"):
                 for sid, title, text in m["sources"]:
@@ -91,8 +102,9 @@ if q:
             ans = rag.retrieval_only_answer(hits)
         st.markdown(ans)
         src = [(c.id, c.title, c.text) for c, _ in hits]
+        excel_button(ans, q, src, f"dl{len(st.session_state.msgs)}")
         with st.expander("Facts used"):
             for sid, title, text in src:
                 st.markdown(f"**{title}** `[{sid}]`")
                 st.caption(text)
-    st.session_state.msgs.append({"role": "assistant", "content": ans, "sources": src})
+    st.session_state.msgs.append({"role": "assistant", "content": ans, "sources": src, "q": q})
